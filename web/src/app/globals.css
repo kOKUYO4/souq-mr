@@ -1,0 +1,50 @@
+@import "tailwindcss";
+
+/*
+ * Jetons de design. Polices système uniquement : zéro téléchargement de police,
+ * meilleur LCP sur les réseaux mobiles. Les familles arabes sont listées pour dir="rtl".
+ */
+@theme {
+  --color-primary: #0b7a4b;
+  --color-primary-foreground: #ffffff;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f2f5f3;
+  --color-foreground: #14201a;
+  --color-foreground-muted: #4d5c54;
+  --color-border: #dde3df;
+
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-arabic: "Noto Naskh Arabic", "Noto Sans Arabic", "Segoe UI", Tahoma, "Geeza Pro", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-primary: #3ccb8a;
+    --color-primary-foreground: #06140d;
+    --color-surface: #0d1411;
+    --color-surface-muted: #18221d;
+    --color-foreground: #e8efeb;
+    --color-foreground-muted: #a3b2aa;
+    --color-border: #2a3630;
+  }
+}
+
+html {
+  font-family: var(--font-sans);
+}
+
+html[dir="rtl"] {
+  font-family: var(--font-arabic);
+  /* Le texte arabe a besoin d'un interlignage plus généreux. */
+  line-height: 1.7;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
