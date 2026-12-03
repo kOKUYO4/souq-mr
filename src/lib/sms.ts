@@ -1,32 +1,12 @@
 /**
  * Service SMS sécurisé — Twilio (production) + console (développement)
- * Gère l'envoi OTP, le stockage sécurisé et le rate limiting.
+ * OTP stocké dans Supabase pour compatibilité multi-instances Vercel.
  */
 
 import crypto from "crypto";
+import { getSupabaseAdmin } from "./supabase";
 
-/* ── Configuration ── */
 const isDev = process.env.NODE_ENV !== "production";
-
-interface OtpRecord {
-  hash: string;      // SHA-256 du code OTP — jamais stocké en clair
-  expires: number;
-  attempts: number;  // tentatives d'envoi (anti-spam)
-  verifyAttempts: number; // tentatives de vérification (brute-force)
-}
-
-/* Store en mémoire pour dev/preview — en prod brancher Vercel KV (Redis) */
-const otpStore = new Map<string, OtpRecord>();
-
-/* Nettoyage automatique des entrées expirées toutes les 5 min */
-if (typeof setInterval !== "undefined") {
-  setInterval(() => {
-    const now = Date.now();
-    otpStore.forEach((val, key) => {
-      if (val.expires < now) otpStore.delete(key);
-    });
-  }, 5 * 60 * 1000);
-}
 
 /* ── Génération OTP cryptographiquement sûre ── */
 function generateOtp(): string {
@@ -46,26 +26,42 @@ export interface RateLimitResult {
   waitSeconds?: number;
 }
 
-export function checkSendRateLimit(phone: string): RateLimitResult {
-  const existing = otpStore.get(phone);
-  if (!existing) return { allowed: true };
+export async function checkSendRateLimit(phone: string): Promise<RateLimitResult> {
+  try {
+    const admin = getSupabaseAdmin();
+    const { data } = await admin
+      .from("otp_codes")
+      .select("attempts, expires_at")
+      .eq("phone", phone)
+      .single();
 
-  // Max 3 envois par fenêtre de 10 min
-  if (existing.attempts >= 3 && existing.expires > Date.now()) {
-    const waitSeconds = Math.ceil((existing.expires - Date.now()) / 1000);
-    return { allowed: false, waitSeconds };
+    if (!data) return { allowed: true };
+
+    const expiresAt = new Date(data.expires_at).getTime();
+    if (data.attempts >= 3 && expiresAt > Date.now()) {
+      return { allowed: false, waitSeconds: Math.ceil((expiresAt - Date.now()) / 1000) };
+    }
+    return { allowed: true };
+  } catch {
+    return { allowed: true }; // fail open pour ne pas bloquer les utilisateurs
   }
-  return { allowed: true };
 }
 
-/* ── Stockage OTP ── */
-export function storeOtp(phone: string, otp: string): void {
-  const existing = otpStore.get(phone);
-  otpStore.set(phone, {
+/* ── Stockage OTP dans Supabase ── */
+async function storeOtp(phone: string, otp: string): Promise<void> {
+  const admin = getSupabaseAdmin();
+  const { data: existing } = await admin
+    .from("otp_codes")
+    .select("attempts")
+    .eq("phone", phone)
+    .single();
+
+  await admin.from("otp_codes").upsert({
+    phone,
     hash: hashOtp(otp, phone),
-    expires: Date.now() + 10 * 60 * 1000, // 10 min
+    expires_at: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
     attempts: (existing?.attempts ?? 0) + 1,
-    verifyAttempts: 0,
+    verify_attempts: 0,
   });
 }
 
@@ -74,29 +70,44 @@ export type VerifyResult =
   | { ok: true }
   | { ok: false; reason: "invalid" | "expired" | "max_attempts" };
 
-export function verifyOtp(phone: string, otp: string): VerifyResult {
-  const stored = otpStore.get(phone);
-
+export async function verifyOtp(phone: string, otp: string): Promise<VerifyResult> {
   // En dev : code universel 123456 accepté sans store
   if (isDev && otp === "123456") return { ok: true };
 
-  if (!stored) return { ok: false, reason: "invalid" };
-  if (stored.expires < Date.now()) { otpStore.delete(phone); return { ok: false, reason: "expired" }; }
+  try {
+    const admin = getSupabaseAdmin();
+    const { data: stored } = await admin
+      .from("otp_codes")
+      .select("hash, expires_at, verify_attempts")
+      .eq("phone", phone)
+      .single();
 
-  // Max 5 tentatives de vérification par code (anti brute-force)
-  if (stored.verifyAttempts >= 5) { otpStore.delete(phone); return { ok: false, reason: "max_attempts" }; }
+    if (!stored) return { ok: false, reason: "invalid" };
 
-  const expected = hashOtp(otp, phone);
-  // Comparaison en temps constant (anti-timing attack)
-  const match = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(stored.hash));
+    if (new Date(stored.expires_at).getTime() < Date.now()) {
+      await admin.from("otp_codes").delete().eq("phone", phone);
+      return { ok: false, reason: "expired" };
+    }
 
-  if (!match) {
-    stored.verifyAttempts += 1;
+    if (stored.verify_attempts >= 5) {
+      await admin.from("otp_codes").delete().eq("phone", phone);
+      return { ok: false, reason: "max_attempts" };
+    }
+
+    const expected = hashOtp(otp, phone);
+    const match = crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(stored.hash));
+
+    if (!match) {
+      await admin.from("otp_codes").update({ verify_attempts: stored.verify_attempts + 1 }).eq("phone", phone);
+      return { ok: false, reason: "invalid" };
+    }
+
+    await admin.from("otp_codes").delete().eq("phone", phone);
+    return { ok: true };
+  } catch (e) {
+    console.error("[OTP] Erreur Supabase lors de la vérification:", e instanceof Error ? e.message : e);
     return { ok: false, reason: "invalid" };
   }
-
-  otpStore.delete(phone); // OTP à usage unique
-  return { ok: true };
 }
 
 /* ── Envoi SMS via Twilio ── */
@@ -108,7 +119,7 @@ export interface SendSmsResult {
 
 export async function sendOtpSms(phone: string): Promise<SendSmsResult> {
   const otp = generateOtp();
-  storeOtp(phone, otp);
+  await storeOtp(phone, otp);
 
   // En développement : log + retourner l'OTP pour tester sans SMS
   if (isDev) {

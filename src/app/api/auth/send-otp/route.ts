@@ -12,7 +12,7 @@ export async function POST(req: NextRequest) {
     return err("Numéro mauritanien invalide (format : +222 XX XX XX XX)");
   }
 
-  const limit = checkSendRateLimit(normalized);
+  const limit = await checkSendRateLimit(normalized);
   if (!limit.allowed) {
     return err(
       `Trop de tentatives. Réessayez dans ${Math.ceil((limit.waitSeconds ?? 60) / 60)} minute(s).`,

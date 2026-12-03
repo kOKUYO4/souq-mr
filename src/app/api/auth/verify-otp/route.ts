@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
   if (!phone || !otp) return err("Téléphone et OTP requis");
 
   const normalized = phone.replace(/\s/g, "");
-  const result = checkOtp(normalized, otp);
+  const result = await checkOtp(normalized, otp);
 
   if (!result.ok) {
     const messages: Record<typeof result.reason, string> = {
