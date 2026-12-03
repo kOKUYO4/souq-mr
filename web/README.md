@@ -118,7 +118,8 @@ d'`anon` / `authenticated`, accorder des privilèges explicites, et être couver
 
 - **Root Directory** du projet Vercel : `web` (Settings → Build and Deployment). Node.js 22.x ou plus
   (24.x en place).
-- Chaque push sur une branche déclenche un déploiement de preview ; un push sur `main` déploie en production.
+- Chaque push sur une branche déclenche un déploiement de preview. La branche de production Vercel est
+  actuellement `claude/festive-bardeen-F7Gzq` (il n'y a pas de `main`) : la bascule se fait en y fusionnant ce code.
 - Variables : celles de `.env.example`, pour *Production* **et** *Preview*. Les `NEXT_PUBLIC_*` sont
   figées au build : redéployer après chaque modification.
 - Les previews ne sont pas indexées (`robots.txt` en `Disallow: /` et `noindex` hors production).
