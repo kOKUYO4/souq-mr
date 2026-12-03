@@ -15,6 +15,21 @@ create schema if not exists extensions;
 create extension if not exists pg_trgm with schema extensions;
 create extension if not exists unaccent with schema extensions;
 
+-- Si une extension existait déjà ailleurs (ex. installée dans « public » par un ancien script),
+-- « if not exists » n'a rien fait : on la déplace là où ce schéma l'attend.
+do $$
+declare
+  ext text;
+begin
+  foreach ext in array array['pg_trgm', 'unaccent'] loop
+    if (select n.nspname from pg_extension e join pg_namespace n on n.oid = e.extnamespace
+        where e.extname = ext) <> 'extensions' then
+      execute format('alter extension %I set schema extensions', ext);
+    end if;
+  end loop;
+end;
+$$;
+
 -- ─────────────────────────────────────────────────────────────────────────────
 -- Fonctions utilitaires
 -- ─────────────────────────────────────────────────────────────────────────────
@@ -114,6 +129,11 @@ $$;
 
 create trigger on_auth_user_created after insert on auth.users
   for each row execute function public.handle_new_user();
+
+-- Comptes déjà présents avant cette migration : on leur crée un profil.
+insert into public.profiles (id, display_name)
+select u.id, 'Utilisateur' from auth.users u
+on conflict (id) do nothing;
 
 -- Vrai si l'utilisateur courant est administrateur. SECURITY DEFINER pour lire
 -- profiles sans dépendre de ses politiques (évite toute récursion RLS).

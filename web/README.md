@@ -84,9 +84,21 @@ TEST_DATABASE_ADMIN_URL=postgres://user:pass@host:5432/postgres npm run test:db
 
 ### Appliquer les migrations sur Supabase
 
+**Sans la CLI (première installation via le tableau de bord)** : coller tout `supabase/dashboard-setup.sql`
+dans Supabase → SQL Editor → *Run*. Ce fichier est **généré** (`npm run sql:bundle`, un test vérifie qu'il est
+à jour). Il contient, dans une seule transaction :
+1. `supabase/reset-legacy.sql` : retire l'ancien schéma (refuse de s'exécuter si une ancienne table contient des
+   données, ou si le nouveau schéma est déjà installé) ;
+2. toutes les migrations ;
+3. `supabase/seed.sql`.
+
+**Avec la CLI** :
+
 ```bash
 npx supabase link --project-ref <ref>
-npx supabase db push        # applique supabase/migrations/
+# Si la première migration a été installée via le tableau de bord, la marquer comme appliquée une fois :
+npx supabase migration repair --status applied 20261130000000
+npx supabase db push        # applique les migrations suivantes
 ```
 
 Toute nouvelle table doit, dans sa migration : activer la RLS, révoquer les droits par défaut
