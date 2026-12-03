@@ -19,13 +19,19 @@ function phoneToUuid(phone: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const body: VerifyOtpBody = await req.json();
+  const body: Partial<VerifyOtpBody> = await req.json().catch(() => ({}));
   const { phone, otp } = body;
 
   if (!phone || !otp) return err("Téléphone et OTP requis");
 
   const normalized = phone.replace(/\s/g, "");
-  const result = checkOtp(normalized, otp);
+  let result: Awaited<ReturnType<typeof checkOtp>>;
+  try {
+    result = await checkOtp(normalized, String(otp));
+  } catch (e) {
+    console.error("[auth] Vérification OTP indisponible :", e instanceof Error ? e.message : e);
+    return err("Service momentanément indisponible. Réessayez.", 503);
+  }
 
   if (!result.ok) {
     const messages: Record<typeof result.reason, string> = {

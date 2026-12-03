@@ -101,7 +101,21 @@ export function isValidMauritanianPhone(phone: string): boolean {
 /* ── JWT sécurisé HMAC-SHA256 (crypto natif Node.js) ── */
 import crypto from "crypto";
 
-const JWT_SECRET = process.env.JWT_SECRET ?? "nuqta-mr-dev-secret-change-in-production";
+const DEV_JWT_SECRET = "nuqta-mr-dev-secret-local-only";
+
+/**
+ * Secret de signature des sessions. En production, il est OBLIGATOIRE (32 caractères minimum) :
+ * sans lui, on refuse de signer ou d'accepter la moindre session plutôt que d'utiliser une valeur
+ * connue, publiée dans le dépôt, qui permettrait à n'importe qui de fabriquer une session.
+ */
+export function getJwtSecret(): string {
+  const secret = process.env.JWT_SECRET?.trim();
+  if (secret && secret.length >= 32) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("JWT_SECRET manquant ou trop court (32 caractères minimum)");
+  }
+  return secret || DEV_JWT_SECRET;
+}
 const JWT_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 jours
 
 function base64url(data: string): string {
@@ -115,7 +129,7 @@ function fromBase64url(s: string): string {
 export function signToken(payload: Record<string, unknown>): string {
   const header = base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
   const body = base64url(JSON.stringify({ ...payload, iat: Math.floor(Date.now() / 1000), exp: Math.floor((Date.now() + JWT_TTL_MS) / 1000) }));
-  const sig = crypto.createHmac("sha256", JWT_SECRET).update(`${header}.${body}`).digest("base64url");
+  const sig = crypto.createHmac("sha256", getJwtSecret()).update(`${header}.${body}`).digest("base64url");
   return `${header}.${body}.${sig}`;
 }
 
@@ -125,7 +139,7 @@ export function verifyToken(token: string): Record<string, unknown> | null {
     if (parts.length !== 3) return null;
     const [header, body, sig] = parts;
     // Vérifier signature en temps constant
-    const expected = crypto.createHmac("sha256", JWT_SECRET).update(`${header}.${body}`).digest("base64url");
+    const expected = crypto.createHmac("sha256", getJwtSecret()).update(`${header}.${body}`).digest("base64url");
     if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
     const payload = JSON.parse(fromBase64url(body));
     if (payload.exp && payload.exp < Math.floor(Date.now() / 1000)) return null;

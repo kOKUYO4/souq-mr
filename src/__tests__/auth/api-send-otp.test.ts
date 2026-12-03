@@ -6,12 +6,11 @@ import { NextRequest } from "next/server";
 
 // vi.mock est hoisté — déclaré ici, exécuté avant les imports
 vi.mock("@/lib/sms", () => ({
-  checkSendRateLimit: vi.fn(),
   sendOtpSms: vi.fn(),
 }));
 
 import { POST } from "@/app/api/auth/send-otp/route";
-import { checkSendRateLimit, sendOtpSms } from "@/lib/sms";
+import { sendOtpSms } from "@/lib/sms";
 
 function makeReq(body: object) {
   return new NextRequest("http://localhost/api/auth/send-otp", {
@@ -23,7 +22,6 @@ function makeReq(body: object) {
 
 describe("POST /api/auth/send-otp", () => {
   beforeEach(() => {
-    vi.mocked(checkSendRateLimit).mockReturnValue({ allowed: true });
     vi.mocked(sendOtpSms).mockResolvedValue({ success: true, devOtp: "654321" });
   });
 
@@ -54,7 +52,7 @@ describe("POST /api/auth/send-otp", () => {
   });
 
   it("retourne 429 si le rate limit est dépassé", async () => {
-    vi.mocked(checkSendRateLimit).mockReturnValue({ allowed: false, waitSeconds: 300 });
+    vi.mocked(sendOtpSms).mockResolvedValue({ success: false, error: "Trop de demandes de code.", waitSeconds: 300 });
     const res = await POST(makeReq({ phone: "+22236000002" }));
     expect(res.status).toBe(429);
   });

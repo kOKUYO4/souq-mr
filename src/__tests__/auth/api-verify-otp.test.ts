@@ -21,7 +21,7 @@ function makeReq(body: object) {
 
 describe("POST /api/auth/verify-otp", () => {
   beforeEach(() => {
-    vi.mocked(verifyOtp).mockReturnValue({ ok: true });
+    vi.mocked(verifyOtp).mockResolvedValue({ ok: true });
   });
 
   it("retourne 400 si phone ou otp sont absents", async () => {
@@ -47,21 +47,21 @@ describe("POST /api/auth/verify-otp", () => {
   });
 
   it("retourne 401 avec message 'invalide' si OTP incorrect", async () => {
-    vi.mocked(verifyOtp).mockReturnValue({ ok: false, reason: "invalid" });
+    vi.mocked(verifyOtp).mockResolvedValue({ ok: false, reason: "invalid" });
     const res = await POST(makeReq({ phone: "+22236000013", otp: "000000" }));
     expect(res.status).toBe(401);
     expect((await res.json()).error).toMatch(/invalide/i);
   });
 
   it("retourne 401 avec message 'expiré' si OTP expiré", async () => {
-    vi.mocked(verifyOtp).mockReturnValue({ ok: false, reason: "expired" });
+    vi.mocked(verifyOtp).mockResolvedValue({ ok: false, reason: "expired" });
     const res = await POST(makeReq({ phone: "+22236000014", otp: "123456" }));
     expect(res.status).toBe(401);
     expect((await res.json()).error).toMatch(/expiré/i);
   });
 
   it("retourne 401 avec message 'tentatives' si brute-force détecté", async () => {
-    vi.mocked(verifyOtp).mockReturnValue({ ok: false, reason: "max_attempts" });
+    vi.mocked(verifyOtp).mockResolvedValue({ ok: false, reason: "max_attempts" });
     const res = await POST(makeReq({ phone: "+22236000015", otp: "123456" }));
     expect(res.status).toBe(401);
     expect((await res.json()).error).toMatch(/tentatives/i);
